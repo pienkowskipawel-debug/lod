@@ -1,0 +1,103 @@
+name: build
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.9.4'
+      - name: tworzenie plikow moda
+        run: |
+          mkdir -p src/main/java/lod src/main/resources
+
+          cat > settings.gradle <<'END'
+          pluginManagement {
+              repositories {
+                  maven { url = 'https://maven.fabricmc.net/' }
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          rootProject.name = 'lod_na_patyku_client'
+          END
+
+          cat > build.gradle <<'END'
+          plugins {
+              id 'net.fabricmc.fabric-loom-remap' version '1.20-SNAPSHOT'
+          }
+          version = '1.0.0'
+          dependencies {
+              minecraft 'com.mojang:minecraft:1.21.11'
+              mappings loom.officialMojangMappings()
+              modImplementation 'net.fabricmc:fabric-loader:0.20.1'
+              modImplementation 'net.fabricmc.fabric-api:fabric-api:0.141.7+1.21.11'
+          }
+          tasks.withType(JavaCompile).configureEach {
+              options.release = 21
+              options.encoding = 'UTF-8'
+          }
+          END
+
+          cat > src/main/resources/fabric.mod.json <<'END'
+          {
+            "schemaVersion": 1,
+            "id": "lod_na_patyku_client",
+            "version": "1.0.0",
+            "name": "Lód na patyku (multi)",
+            "environment": "client",
+            "entrypoints": { "client": ["lod.LodClient"] },
+            "depends": { "minecraft": "1.21.11", "fabric-api": "*" }
+          }
+          END
+
+          cat > src/main/java/lod/LodClient.java <<'END'
+          package lod;
+
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.minecraft.network.chat.Component;
+          import net.minecraft.network.chat.MutableComponent;
+          import net.minecraft.world.effect.MobEffects;
+
+          public class LodClient implements ClientModInitializer {
+              private boolean hadEffect = false;
+
+              @Override
+              public void onInitializeClient() {
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      boolean has = client.player != null && client.player.hasEffect(MobEffects.LEVITATION);
+                      if (has && !hadEffect) {
+                          client.gui.setTimes(5, 40, 10);
+                          client.gui.setSubtitle(napis());
+                          client.gui.setTitle(Component.empty());
+                      }
+                      hadEffect = has;
+                  });
+              }
+
+              private static Component napis() {
+                  String text = "L\u00D3D NA PATYKU";
+                  int[] colors = {0xFF8AD8, 0xFF90D2, 0xFF96CB, 0xFF9CC4, 0xFFA1BE, 0xFFA7B8, 0xFFADB1,
+                                  0xFFB3AA, 0xFFB9A4, 0xFFBE9E, 0xFFC497, 0xFFCA90, 0xFFD08A};
+                  MutableComponent result = Component.empty();
+                  for (int i = 0; i < text.length(); i++) {
+                      int color = colors[i];
+                      result.append(Component.literal(String.valueOf(text.charAt(i)))
+                              .withStyle(style -> style.withColor(color).withBold(true)));
+                  }
+                  return result;
+              }
+          }
+          END
+      - name: budowanie
+        run: gradle build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lod-na-patyku
+          path: build/libs/*.jar
